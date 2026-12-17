@@ -92,6 +92,15 @@
       </header>
       <div id="home-collection-items" class="collection-items"></div>
     </section>
+    <footer id="icp-footer" class="page-width" style="text-align: center; color: var(--muted); font-size: .875rem;">
+      <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer"
+         style="display: inline-block; line-height: 44px; text-decoration: underline; text-underline-offset: 4px;">浙ICP备2026113949号-1</a>
+    </footer>
+    <script>
+      if (!['thuxuan.com', 'www.thuxuan.com'].includes(location.hostname)) {
+        document.getElementById('icp-footer').hidden = true;
+      }
+    </script>
   </main>
 
   <main id="game-view" class="game-page page-width" hidden aria-labelledby="game-title">
