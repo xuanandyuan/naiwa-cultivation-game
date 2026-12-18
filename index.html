@@ -21,11 +21,13 @@
   <link rel="stylesheet" href="style.css?v=pond-story-1">
   <link rel="stylesheet" href="egg-motion.css">
   <link rel="stylesheet" href="collectible.css">
+  <link rel="stylesheet" href="leaderboard.css?v=rank-1">
   <script src="charge-audio.js?v=lily-dart-5" defer></script>
-  <script src="game.js?v=lily-dart-5" defer></script>
+  <script src="game.js?v=rank-1" defer></script>
   <script src="story-data.js" defer></script>
   <script src="collectible-fx.js" defer></script>
-  <script src="app.js?v=pond-story-1" defer></script>
+  <script src="leaderboard.js?v=rank-1" defer></script>
+  <script src="app.js?v=rank-1" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -337,19 +339,58 @@
     </div>
   </dialog>
 
-  <dialog id="endless-dialog" class="scene-dialog endless-dialog" aria-labelledby="endless-title">
-    <div class="scene-inner endless-sheet">
+  <dialog id="name-dialog" class="scene-dialog rank-pond" aria-labelledby="name-title">
+    <form id="name-form" class="scene-inner rank-glass rank-entry">
+      <div class="rank-lily" aria-hidden="true"><img src="assets/frog.webp" alt=""></div>
       <p class="scene-kicker">无尽模式</p>
-      <h2 id="endless-title" class="scene-title" tabindex="-1">本轮结束</h2>
-      <dl class="endless-result">
-        <div><dt>本轮得分</dt><dd id="endless-score">0</dd></div>
-        <div><dt>最高分</dt><dd id="endless-best">0</dd></div>
-      </dl>
-      <div class="endless-actions">
-        <button id="endless-retry" class="button button-lime" type="button">再跳一次</button>
-        <a id="endless-home" class="button button-scene-outline" href="#home">返回首页</a>
+      <h2 id="name-title" class="scene-title">你叫什么名字？</h2>
+      <label for="rank-name">上榜昵称</label>
+      <input id="rank-name" maxlength="12" placeholder="输入你的昵称" required autocomplete="off" aria-describedby="name-hint name-feedback">
+      <p id="name-hint">1 至 12 个字，昵称和最高分会公开显示。请勿填写真实姓名。</p>
+      <p class="rank-feedback" id="name-feedback" role="status"></p>
+      <button id="rank-play" type="submit" class="button button-lime">开始挑战</button>
+      <button id="rank-practice" type="button" class="button button-scene-outline" hidden>本局只在本机练习</button>
+      <div class="rank-mini">
+        <h3>荷塘前三名</h3>
+        <ol class="rank-list" id="rank-preview"></ol>
+        <p id="preview-note" role="status"></p>
       </div>
-    </div>
+      <a href="#home" class="rank-link">返回首页</a>
+    </form>
+  </dialog>
+
+  <dialog id="endless-dialog" class="scene-dialog rank-pond" aria-labelledby="endless-title">
+    <div id="rank-sparks" aria-hidden="true"></div>
+    <section class="scene-inner rank-glass rank-sheet">
+      <header class="rank-head">
+        <div class="rank-medal" aria-hidden="true">
+          <svg viewBox="0 0 84 68" fill="currentColor">
+            <path d="M10 18 28 32 42 9 56 32 74 18 66 50Q42 45 18 50Z"/>
+            <path d="M19 55Q42 50 65 55L64 61Q42 57 20 61Z"/>
+            <circle cx="8" cy="14" r="4"/><circle cx="76" cy="14" r="4"/><circle cx="42" cy="7" r="5"/>
+          </svg>
+        </div>
+        <p class="scene-kicker">无尽模式</p>
+        <h2 id="endless-title" class="scene-title" tabindex="-1">荷塘排行榜</h2>
+        <p id="rank-summary" role="status"></p>
+      </header>
+      <div class="rank-stats">
+        <div>本局命中<strong id="endless-score">0</strong></div>
+        <div>当前名次<strong id="my-rank">…</strong></div>
+        <div><span id="best-label">个人最高</span><strong id="endless-best">…</strong></div>
+      </div>
+      <button id="rank-resend" class="button button-scene-outline" type="button" hidden>重新提交</button>
+      <div class="rank-table">
+        <div class="rank-columns"><span>名次</span><span>玩家</span><span>命中</span></div>
+        <ol class="rank-list" id="rank-rows" aria-label="全站前十名" tabindex="0"></ol>
+      </div>
+      <p class="rank-note" id="rank-note"></p>
+      <div class="rank-actions">
+        <a id="endless-home" class="rank-link" href="#home">返回首页</a>
+        <button id="rank-rename" class="rank-link" type="button">换昵称</button>
+        <button id="endless-retry" class="button button-lime" type="button">再跳一次</button>
+      </div>
+    </section>
   </dialog>
 
   <dialog id="unlock-dialog" class="scene-dialog unlock-dialog" aria-labelledby="unlock-title" aria-describedby="unlock-description">

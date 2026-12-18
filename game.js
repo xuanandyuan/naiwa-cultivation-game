@@ -691,7 +691,7 @@
             ...Array.from(this.branchDesigns.values(), design => design.ornament.style),
           ];
           this.branchDesigns.set(direction, {
-            size: mix(minSize, maxSize, Math.random()),
+            size: mix(minSize, maxSize, this.endless ? candidate.sizeRoll ?? Math.random() : Math.random()),
             ornament: makeOrnament(this.leafBag, used),
           });
         }
@@ -1040,7 +1040,7 @@
         this.changeState('retrying');
       }
       this.onLanding({ hit, quality, precision, branchId: branch?.id ?? null, name, score: this.score, x, y,
-        power: Math.round(flight.power * 100), correction: flight.correction, streak: this.centerRun });
+        rawPower: flight.power, power: Math.round(flight.power * 100), correction: flight.correction, streak: this.centerRun });
     }
 
     draw() {

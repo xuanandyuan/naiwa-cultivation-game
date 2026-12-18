@@ -111,7 +111,8 @@
   const rareEventTitle = byId('rare-event-title');
   const rareEventChance = byId('rare-event-chance');
   const rareEventContinue = byId('rare-event-continue');
-  const dialogs = [storyDialog, endingDialog, collection, achievementsDialog, eggDialog, endlessDialog, endlessUnlockDialog, unlockDialog, branchMapDialog, rareEventDialog];
+  const dialogs = [storyDialog, endingDialog, collection, achievementsDialog, eggDialog, endlessDialog, endlessUnlockDialog, unlockDialog, branchMapDialog, rareEventDialog, byId('name-dialog')];
+  const ranks = new window.EndlessRanks(showModal, restart);
   const unlockEffects = new window.CollectibleFX(byId('unlock-particles'));
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const shotPositions = new Map();
@@ -884,8 +885,8 @@
 
   function nextEndlessPad() {
     const directions = ['left', 'forward', 'right'];
-    const direction = directions[Math.floor(Math.random() * directions.length)];
-    const target = { id: 'endless', label: '下一片荷叶', direction };
+    const direction = directions[Math.floor(ranks.random() * directions.length)];
+    const target = { id: 'endless', label: '下一片荷叶', direction, sizeRoll: ranks.random() };
     game.setBranches([target]);
     game.selectBranch(target.id);
     selectedChoice = target;
@@ -1244,9 +1245,7 @@
   }
 
   function showEndlessResult() {
-    byId('endless-score').textContent = runScore;
-    byId('endless-best').textContent = progress.endlessBest;
-    showModal(endlessDialog);
+    ranks.result(runScore, progress.endlessBest);
   }
 
   function afterLanding(action, delay = reducedMotion.matches ? 0 : 490) {
@@ -1270,8 +1269,9 @@
     attendanceTimer = setTimeout(() => { attendanceWarning.hidden = true; }, 2550);
   }
 
-  function announceLanding({ hit, branchId, precision, power, correction, quality, streak }) {
+  function announceLanding({ hit, branchId, precision, power, rawPower, correction, quality, streak }) {
     storyFlight = false;
+    if (mode === 'endless') ranks.landing(rawPower, hit);
     if (progress.soundEnabled && !document.hidden) chargeAudio.landing(quality, streak);
     if (!hit) {
       if (mode === 'endless') {
@@ -1402,6 +1402,7 @@
     game.setEndless(mode === 'endless');
     game.reset();
     if (mode === 'endless') {
+      gamePage.querySelector('.game-lesson').textContent = ranks.label;
       nextEndlessPad();
       byId('game-title').focus({ preventScroll: true });
       return;
@@ -1454,6 +1455,7 @@
     if (palettePicker.parentElement !== nav) nav.append(palettePicker);
 
     if (wasOpen !== gameOpen || lastMode !== mode) {
+      ranks.leave();
       clearTimeout(cutTimer);
       cutTimer = null;
       clearTimeout(reportTimer);
@@ -1492,7 +1494,10 @@
       }
       game.setActive(true);
       window.scrollTo({ top: 0, behavior: 'instant' });
-      if (!wasOpen || lastMode !== mode) restart();
+      if (!wasOpen || lastMode !== mode) {
+        if (endless) ranks.enter();
+        else restart();
+      }
       return;
     }
 
@@ -1791,10 +1796,6 @@
     dialog.prepend(byId('film-backdrop').content.cloneNode(true));
     byId(`${prefix}-skip`).addEventListener('click', skipNarration);
   }
-  byId('endless-retry').addEventListener('click', () => {
-    endlessDialog.close();
-    restart();
-  });
   endingDialog.addEventListener('cancel', (event) => event.preventDefault());
   rareEventDialog.addEventListener('cancel', (event) => {
     event.preventDefault();
