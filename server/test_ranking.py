@@ -104,13 +104,28 @@ class Scores(unittest.TestCase):
         with patch.object(rank.time, 'time', return_value=rank.time.time()+100):
             result = fetch('finish', dict(ticket=run['ticket'], powers=moves(run['seed'], 8)))
         self.assertEqual(result['score'], 8)
-        self.assertEqual(fetch('board?_fresh=a')['top'], [dict(rank=1, name='荷塘', best=8, me=False)])
+        self.assertEqual(fetch('board?_fresh=a')['top'], [dict(rank=1, name='荷塘', best=8, bestPoints=30, me=False)])
+
+    def test_cross_version_points(self):
+        self.assertEqual([rank.points(i) for i in range(8)], [0, 1, 3, 6, 10, 15, 20, 25])
+        self.submit('奶蛙', 4)
+        for hits in (3, 6):
+            run = rank.start(self.db, dict(name='奶蛙', player='a'*32, rules=2), 300)
+            pads = rank.route(run['seed'], 2)
+            charges = [(math.hypot(*next(pads)[:2]) - 25) / 237 for _ in range(hits)]
+            result = rank.finish(self.db, dict(ticket=run['ticket'], powers=charges+[0]), 400)
+            self.assertEqual(result['points'], rank.points(hits))
+            self.assertEqual(result['bestPoints'], rank.points(max(hits, 4)))
+            self.assertEqual(result['total'], 1)
+            self.assertEqual(result['bestPoints'], result['top'][0]['bestPoints'])
 
     def test_browser_physics_match(self):
         sample = Path(__file__).with_name('replay-test.js')
         results = json.loads(subprocess.check_output(['node', str(sample)]))
         for run in results:
-            self.assertEqual(rank.replay(run['seed'], run['powers'], 500), run['score'])
+            hits = rank.replay(run['seed'], run['powers'], 500, 2)
+            self.assertEqual(hits, run['score'])
+            self.assertEqual(rank.points(hits), run['points'])
 
 
 if __name__ == '__main__':

@@ -47,18 +47,46 @@ def randoms(state):
         yield state / 4294967296
 
 
-def replay(seed, powers, elapsed):
+def points(hits):
+    """Every additional hit is worth one more point, up to five per leaf."""
+    n = min(hits, 5)
+    return n * (n + 1) // 2 + (hits - n) * n
+
+
+def route(seed, rules):
+    rng = randoms(seed)
+    axis = (-72 if next(rng) < .5 else 72) if rules == 2 else 0
+    x = i = 0
+    while True:
+        if rules == 2:
+            local = x - axis
+            turn = next(rng)
+            if abs(local) <= 8:
+                side = -1 if turn < .5 else 1
+            else:
+                side = -1 if local > 0 else 1
+            limit = min(184, 100 - side * local)
+            dx = side * (92 + int(next(rng) * (limit - 91)))
+            dy = -(54 + int(next(rng) * 27))
+            x += dx
+        else:
+            # A round opened before the update still uses the original layout.
+            dx, dy = LAYOUTS[i % len(LAYOUTS)][int(next(rng) * 3)]
+        lo, hi = SIZES[min(i, len(SIZES) - 1)]
+        yield dx, dy, lo + (hi - lo) * next(rng)
+        i += 1
+
+
+def replay(seed, powers, elapsed, rules=1):
     """Score the actual landings, including the last splash. Never take a score from the client."""
     if not isinstance(powers, list) or not 1 <= len(powers) <= 20000:
         raise Invalid('moves')
-    rng = randoms(seed)
+    pads = route(seed, rules)
     x = y = cx = cy = duration = 0
     for i, power in enumerate(powers):
         if type(power) not in (int, float) or not 0 <= power <= 1:
             raise Invalid('moves')
-        dx, dy = LAYOUTS[i % len(LAYOUTS)][int(next(rng) * 3)]
-        lo, hi = SIZES[min(i, len(SIZES) - 1)]
-        size = lo + (hi - lo) * next(rng)
+        dx, dy, size = next(pads)
         cx, cy = cx + dx, cy + dy
         ratio = (25 + 237 * power) / math.hypot(cx - x, cy - y)
         x, y = x + (cx - x) * ratio, y + (cy - y) * ratio
@@ -93,9 +121,14 @@ def initialize(path):
             );
             CREATE INDEX IF NOT EXISTS standings ON records(best DESC, reached, id);
         """)
+        if 'rules' not in {r['name'] for r in db.execute('PRAGMA table_info(runs)')}:
+            db.execute('ALTER TABLE runs ADD COLUMN rules INTEGER NOT NULL DEFAULT 1')
 
 
 def start(db, body, now):
+    rules = body.get('rules', 1)
+    if type(rules) is not int or rules not in (1, 2):
+        raise Invalid('rules')
     raw, key = body.get('name'), body.get('player')
     if not isinstance(raw, str) or len(raw) > 64:
         raise Invalid('name')
@@ -109,14 +142,16 @@ def start(db, body, now):
     seed = secrets.randbelow(0xffffffff) + 1
     with db:
         db.execute('DELETE FROM runs WHERE started < ?', (now - TTL,))
-        db.execute('INSERT INTO runs(ticket,player,name,seed,started) VALUES (?,?,?,?,?)',
-                   (digest(ticket), player, name, seed, now))
+        db.execute('INSERT INTO runs(ticket,player,name,seed,started,rules) VALUES (?,?,?,?,?,?)',
+                   (digest(ticket), player, name, seed, now, rules))
     return dict(ticket=ticket, seed=seed, name=name)
 
 
 def board(db, player=None):
+    # Points strictly increase with hits. Keep the original indexed record and
+    # use its converted value, preserving all old scores and tie timestamps.
     rows = db.execute('SELECT * FROM records ORDER BY best DESC, reached, id LIMIT ?', (TOP,))
-    top = [dict(rank=i, name=r['name'], best=r['best'], me=r['player'] == player)
+    top = [dict(rank=i, name=r['name'], best=r['best'], bestPoints=points(r['best']), me=r['player'] == player)
            for i, r in enumerate(rows, 1)]
     return dict(top=top, total=db.execute('SELECT count(*) FROM records').fetchone()[0])
 
@@ -133,7 +168,7 @@ def finish(db, body, now):
             raise Invalid('expired', 410)
         player, score, improved = run['player'], run['score'], run['improved']
         if score is None:
-            score = replay(run['seed'], body.get('powers'), now - run['started'])
+            score = replay(run['seed'], body.get('powers'), now - run['started'], run['rules'])
             improved = db.execute("""
                 INSERT INTO records(player,name,best,reached) VALUES (?,?,?,?)
                 ON CONFLICT(player) DO UPDATE SET best=excluded.best, reached=excluded.reached
@@ -146,6 +181,7 @@ def finish(db, body, now):
             OR (best = ? AND (reached, id) < (?, ?))
         """, (me['best'], me['best'], me['reached'], me['id'])).fetchone()[0]
         return dict(**board(db, player), rank=rank, score=score, best=me['best'],
+                    points=points(score), bestPoints=points(me['best']),
                     name=me['name'], improved=bool(improved))
 
 

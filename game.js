@@ -47,6 +47,15 @@
   ];
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (from, to, amount) => from + (to - from) * amount;
+  const smooth = t => t * t * (3 - 2 * t);
+  const jumpPoints = hits => Math.min(5, hits);
+
+  // One miss ends a run. Store the actual number of leaves so older saves
+  // and the original leaderboard can use exactly the same scoring curve.
+  function endlessPoints(hits) {
+    const n = jumpPoints(hits);
+    return n * (n + 1) / 2 + (hits - n) * n;
+  }
 
   function landingQuality(radius) {
     if (radius <= CENTER_RADIUS) return 'center';
@@ -641,6 +650,9 @@
       this.scheduleFrame();
       this.leafBag = [];
       this.currentPad = { x: 0, y: 0, rx: RADIUS_X, ry: RADIUS_Y, ornament: makeOrnament(this.leafBag) };
+      this.path = null;
+      this.pan = null;
+      this.trailY = 0;
       this.branches = [];
       this.branchDesigns = new Map();
       this.selectedBranch = null;
@@ -672,7 +684,44 @@
 
     setEndless(enabled) {
       this.endless = Boolean(enabled);
+    }
+
+    // Keep the same leaves (including their artwork) as the camera passes.
+    // Only geometry consumes the server seed, four samples per new destination.
+    startTrail(random) {
+      const axis = random() < .5 ? -72 : 72;
+      const behind = {
+        x: axis * 1.8, y: 68, rx: 40, ry: 20,
+        ornament: makeOrnament(this.leafBag, [this.currentPad.ornament.style]),
+      };
+      this.path = { axis, random, past: [behind], ahead: [], turn: false };
+      this.extendTrail();
+      this.frameCamera(1);
       this.draw();
+    }
+
+    extendTrail() {
+      const { axis, random, ahead } = this.path;
+      while (ahead.length < 4) {
+        const last = ahead.at(-1) || this.currentPad;
+        const local = last.x - axis;
+        const turn = random();
+        const side = local < -8 ? 1 : local > 8 ? -1 : turn < .5 ? -1 : 1;
+        const limit = Math.min(184, 100 - side * local);
+        const dx = side * (92 + Math.floor(random() * (limit - 91)));
+        const dy = 54 + Math.floor(random() * 27);
+        const index = Math.min(this.score + ahead.length, PAD_SIZE_BANDS.length - 1);
+        const [lo, hi] = PAD_SIZE_BANDS[index];
+        const size = mix(lo, hi, random());
+        ahead.push({
+          id: 'endless', label: '下一片荷叶', direction: side < 0 ? 'left' : 'right',
+          x: last.x + dx, y: last.y - dy, rx: RADIUS_X * size, ry: RADIUS_Y * size,
+          ornament: makeOrnament(this.leafBag, [last.ornament.style, this.currentPad.ornament.style]),
+        });
+      }
+      // Preview leaves are scenery until promoted. Overshooting still means a splash.
+      this.selectedBranch = ahead[0];
+      this.branches = [ahead[0]];
     }
 
     setBranches(list, { clearLandingFeedback = false } = {}) {
@@ -691,7 +740,7 @@
             ...Array.from(this.branchDesigns.values(), design => design.ornament.style),
           ];
           this.branchDesigns.set(direction, {
-            size: mix(minSize, maxSize, this.endless ? candidate.sizeRoll ?? Math.random() : Math.random()),
+            size: mix(minSize, maxSize, Math.random()),
             ornament: makeOrnament(this.leafBag, used),
           });
         }
@@ -712,15 +761,6 @@
       // Frame the entire choice before the story fades out. Keep this view
       // still while aiming, charging and retrying the same set of leaves.
       this.frameCamera(this.endless ? 0 : 1);
-      this.draw();
-      return true;
-    }
-
-    selectBranch(id) {
-      if (!this.endless || this.paused || this.flight || this.splash || this.chargeStarted !== null) return false;
-      const branch = this.branches.find(option => option.id === id);
-      if (!branch && id !== null) return false;
-      this.selectedBranch = branch ?? null;
       this.draw();
       return true;
     }
@@ -834,6 +874,10 @@
         duration: mix(380, 620, power),
         height: mix(34, 92, power) - Math.max(0, Math.abs(destination.y - y) - 100) * 0.19,
       };
+      if (this.path && quality !== 'miss' && !this.reducedMotion?.matches) {
+        // Start travelling while airborne and ease to rest just after touchdown.
+        this.pan = { from: this.trailY, to: branch.y, age: 0, duration: this.flight.duration + 165 };
+      }
       return true;
     }
 
@@ -971,12 +1015,19 @@
         if (time === 1) this.finishFlight(flight);
       }
 
+      if (this.pan) {
+        this.pan.age += elapsed;
+        const t = Math.min(1, this.pan.age / this.pan.duration);
+        this.trailY = mix(this.pan.from, this.pan.to, smooth(t));
+        if (t === 1) this.pan = null;
+      }
       if (this.endless || !this.branches.length) this.frameCamera(1 - Math.exp(-elapsed / 155));
     }
 
     sceneScale() {
       // Use more of a narrow screen without changing any world-space distances.
-      return Math.min(this.width / (this.endless ? 335 : 410), this.height / 282, 2.6);
+      if (this.endless) return Math.min(this.width / 320, this.height / 332, 2.6);
+      return Math.min(this.width / 410, this.height / 282, 2.6);
     }
 
     frameCamera(amount) {
@@ -984,6 +1035,11 @@
       if (scale === 0) return;
       const viewWidth = this.width / scale;
       const viewHeight = this.height / scale;
+      if (this.path) {
+        this.camera.x = this.path.axis;
+        this.camera.y = this.trailY + viewHeight * .045;
+        return;
+      }
       const positions = [this.currentPad, ...this.branches];
       const left = Math.min(...positions.map(pad => pad.x - pad.rx));
       const right = Math.max(...positions.map(pad => pad.x + pad.rx));
@@ -1025,11 +1081,20 @@
         this.stats[quality === 'center' ? 'centerHits' : 'edgeHits'] += 1;
         this.best = Math.max(this.best, this.score);
         this.landing = 265;
-        const { rx, ry, ornament } = branch;
-        this.currentPad = { x: branch.x, y: branch.y, rx, ry, ornament };
-        this.branches = [];
-        this.branchDesigns.clear();
-        this.selectedBranch = null;
+        if (this.path) {
+          this.path.past.unshift(this.currentPad);
+          this.path.past.length = Math.min(3, this.path.past.length);
+          this.currentPad = this.path.ahead.shift();
+          this.path.turn = this.currentPad.direction !== this.path.ahead[0].direction;
+          this.extendTrail();
+          if (!this.pan) this.trailY = this.currentPad.y;
+        } else {
+          const { rx, ry, ornament } = branch;
+          this.currentPad = { x: branch.x, y: branch.y, rx, ry, ornament };
+          this.branches = [];
+          this.branchDesigns.clear();
+          this.selectedBranch = null;
+        }
         this.aim = null;
         this.ripples.push({ x, y, age: 0, duration: 670, size: 1 });
         this.onScore(this.score, this.best);
@@ -1055,7 +1120,8 @@
       ctx.scale(scale, scale);
       ctx.translate(-this.camera.x, -this.camera.y);
 
-      for (const branch of this.branches) this.drawPad(branch, scale);
+      if (this.path) this.drawTrail(scale);
+      else for (const branch of this.branches) this.drawPad(branch, scale);
       this.drawPad(this.currentPad, scale);
       this.drawRipples();
       if (this.feedback && !this.reducedMotion?.matches) landingBurst(ctx, this.feedback);
@@ -1068,7 +1134,8 @@
         this.drawSplash();
       } else {
         this.drawFrog();
-        if (this.chargeStarted !== null) this.drawAim(scale);
+        if (this.endless) this.drawTrailGuide(scale);
+        else if (this.chargeStarted !== null) this.drawAim(scale);
         else if (!this.endless && this.aim && !this.flight) this.drawDirectionGuide(scale);
       }
       if (this.feedback) this.drawFeedback(scale);
@@ -1175,11 +1242,39 @@
       }
     }
 
+    drawTrail(scale) {
+      const { ctx, path, camera, height } = this;
+      const settle = this.settleProgress();
+      const paint = (pad, alpha) => {
+        const y = height * .69 + (pad.y - camera.y) * scale;
+        if (y < -42 * scale || y > height + 42 * scale) return;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        this.drawPad(pad, scale);
+        ctx.restore();
+      };
+      const levels = [1, .69, .44, .23, 0];
+      for (let i = path.ahead.length - 1; i >= 0; i--) {
+        paint(path.ahead[i], mix(levels[i + 1], levels[i], settle));
+      }
+      path.past.forEach((pad, i) => paint(pad, mix(levels[i], levels[i + 1], settle)));
+    }
+
+    settleProgress() {
+      return this.reducedMotion?.matches ? 1 : smooth(1 - this.landing / 265);
+    }
+
+    landingDip() {
+      if (!this.path || this.reducedMotion?.matches) return 0;
+      const t = 1 - this.landing / 265;
+      return Math.sin(t * Math.PI * 2) * (1 - t);
+    }
+
     drawPad(pad, scale) {
       const { ctx, palette, sceneTime } = this;
       const current = pad === this.currentPad;
       const selected = pad === this.selectedBranch;
-      const bend = current ? this.landing / 68 : 0;
+      const bend = current ? (this.path ? this.landingDip() * 6 : this.landing / 68) : 0;
       const size = pad.rx / RADIUS_X;
       const resolution = clamp(Math.ceil(this.ratio * scale * size), 2, 5);
 
@@ -1196,12 +1291,21 @@
       const { ornament } = pad;
       ctx.save();
       ctx.scale(ornament.mirror, 1);
-      ctx.drawImage(padSprite(ornament, palette, selected, resolution), -48, -34, 96, 68);
+      const gold = !this.path ? Number(selected)
+        : selected ? this.settleProgress() : current ? 1 - this.settleProgress() : 0;
+      if (gold < 1) ctx.drawImage(padSprite(ornament, palette, false, resolution), -48, -34, 96, 68);
+      if (gold > 0) {
+        ctx.save();
+        ctx.globalAlpha *= gold;
+        ctx.drawImage(padSprite(ornament, palette, true, resolution), -48, -34, 96, 68);
+        ctx.restore();
+      }
       animateOrnament(ctx, ornament, sceneTime);
       ctx.restore();
 
       if (selected) {
         // Trace the exact hit area even on a lobed leaf or over its notch.
+        ctx.globalAlpha *= gold;
         ellipse(ctx, 0, 0, RADIUS_X, RADIUS_Y, null, '#fffcdcbb', 1.2);
         ellipse(ctx, 0, 0, RADIUS_X * CENTER_RADIUS, RADIUS_Y * CENTER_RADIUS,
           '#fff8bf52', '#713c1878', 2.5);
@@ -1277,6 +1381,28 @@
         ctx.lineWidth = 2;
         ctx.strokeStyle = selectedBranch ? '#ffdc62' : '#ffffff';
         ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    drawTrailGuide(scale) {
+      const { ctx, frog, selectedBranch: pad, score, flight } = this;
+      if (!pad || score >= 3) return;
+      const fade = flight ? Math.max(0, 1 - flight.elapsed / 130) : this.settleProgress();
+      const ui = clamp(1 / scale, .68, 1.4);
+      ctx.save();
+      ctx.globalAlpha = [1, .72, .42][score] * fade;
+      const dx = pad.x - frog.x;
+      const dy = pad.y - frog.y;
+      const steps = Math.ceil(Math.hypot(dx, dy) / (10 * ui));
+      const charging = this.chargeStarted !== null;
+      // During a hold the live trajectory replaces the resting guide.
+      if (charging) this.drawAim(scale);
+      else for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        if (Math.abs(dx * t) < 34 || Math.abs(dx * (1 - t)) < 13) continue;
+        ellipse(ctx, frog.x + dx * t, frog.y + dy * t - Math.sin(Math.PI * t) * 18,
+          2.25 * ui, 2.25 * ui, '#ffffdf', '#174034cc', 1.2 * ui);
       }
       ctx.restore();
     }
@@ -1442,7 +1568,9 @@
       const missed = quality === 'miss';
       const center = streak >= 2 ? '连续居中 ×' + streak : '中心命中';
       const label = missed ? correction : quality === 'center' ? center : '擦边落地';
-      const points = precision + ' 分 · ' + label;
+      const points = this.endless && !missed
+        ? this.score + ' 连击  +' + jumpPoints(this.score) + ' 分 · 准度 ' + precision + '%'
+        : precision + ' 分 · ' + label;
       const title = this.endless || missed || !name ? '' : name + ' · ';
       ctx.save();
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -1454,7 +1582,8 @@
       const rise = this.reducedMotion?.matches ? 0 : Math.sin(Math.min(1, age / 330) * Math.PI) * 9 + age / 68;
       const x = clamp(width / 2 + (feedback.x - camera.x) * scale, w / 2 + 8, width - w / 2 - 8);
       const top = height * .69 + (feedback.y - camera.y) * scale;
-      const y = clamp(top - (missed ? 32 : 71 * scale + 17) - rise, h / 2 + 8, height - h / 2 - 8);
+      const clearance = this.path ? 98 * scale + 23 : 71 * scale + 17;
+      const y = clamp(top - (missed ? 32 : clearance) - rise, h / 2 + 8, height - h / 2 - 8);
       const ink = { center: '#154436', edge: '#694017', miss: '#753425' }[quality];
       const fill = { center: '#effff5', edge: '#fff2c7', miss: '#fff0e5' }[quality];
       ctx.globalAlpha = fade;
@@ -1479,15 +1608,26 @@
 
     drawFrog() {
       const { ctx, frog, flight, squash } = this;
-      const compression = this.landing / 265;
+      const compression = this.path ? this.landingDip() : this.landing / 265;
       const airborne = Boolean(flight);
       const stretch = airborne ? Math.sin(Math.PI * clamp(flight.elapsed / (flight.duration * 0.36), 0, 1)) : 0;
       const time = this.sceneTime / 500;
       ellipse(ctx, frog.x, frog.y + 1.5, 21 + squash * 11 - (airborne ? 4 : 0), 7,
         `rgba(30, 66, 45, ${airborne ? 0.13 : 0.24})`);
       ctx.save();
-      ctx.translate(frog.x, frog.y - frog.lift);
-      if (airborne) ctx.rotate(clamp((flight.end.x - flight.start.x) * 0.001, -0.09, 0.09));
+      ctx.translate(frog.x, frog.y - frog.lift + (this.path ? compression * 6 : 0));
+      if (airborne) {
+        const tilt = this.path ? Math.sin(Math.PI * flight.elapsed / flight.duration) : 1;
+        ctx.rotate(clamp((flight.end.x - flight.start.x) * 0.001, -0.09, 0.09) * tilt);
+      }
+      if (this.path) {
+        // Pivot over the landing foot during the rebound, before the next takeoff.
+        const facing = this.selectedBranch.direction === 'left' ? -1 : 1;
+        const turn = this.path.turn && !airborne && !this.reducedMotion?.matches
+          ? smooth(clamp((235 - this.landing) / 190, 0, 1)) : 1;
+        const width = .42 + .58 * Math.abs(Math.cos(Math.PI * turn));
+        ctx.scale((turn < .5 ? -facing : facing) * width, 1);
+      }
       ctx.globalAlpha = 1 - 0.45 * this.recoveryFade / RECOVERY_FADE;
       ctx.scale(
         1 + squash * 0.68 + compression * 0.12 - stretch * 0.10,
@@ -1553,5 +1693,6 @@
     }
   }
 
+  FrogJump.endlessPoints = endlessPoints;
   window.FrogJump = FrogJump;
 })();

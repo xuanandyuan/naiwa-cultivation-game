@@ -21,13 +21,13 @@
   <link rel="stylesheet" href="style.css?v=pond-story-1">
   <link rel="stylesheet" href="egg-motion.css">
   <link rel="stylesheet" href="collectible.css">
-  <link rel="stylesheet" href="leaderboard.css?v=rank-1">
+  <link rel="stylesheet" href="leaderboard.css?v=trail-2">
   <script src="charge-audio.js?v=lily-dart-5" defer></script>
-  <script src="game.js?v=rank-1" defer></script>
+  <script src="game.js?v=trail-2" defer></script>
   <script src="story-data.js" defer></script>
   <script src="collectible-fx.js" defer></script>
-  <script src="leaderboard.js?v=rank-1" defer></script>
-  <script src="app.js?v=rank-1" defer></script>
+  <script src="leaderboard.js?v=trail-2" defer></script>
+  <script src="app.js?v=trail-2" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -126,8 +126,8 @@
       <h1 id="game-title" tabindex="-1">奶蛙修身记</h1>
       <p class="game-lesson">大学生思想文化素养</p>
       <div class="game-stats">
-        <div><span>本次命中</span><strong id="score">0</strong></div>
-        <div><span>最高命中</span><strong id="best">0</strong></div>
+        <div><span id="score-label">本次命中</span><strong id="score">0</strong></div>
+        <div><span id="best-label-game">最高命中</span><strong id="best">0</strong></div>
       </div>
     </div>
     <section class="story-route" aria-label="荷塘剧情" aria-live="polite" aria-atomic="true">
@@ -171,7 +171,7 @@
             <strong>按住蓄力，松开起跳</strong>
             <span class="story-instructions">点左右微调，箭头变金即对准。</span>
             <small class="input-methods">长按画面、跳跃键或空格键。</small>
-            <span class="endless-instructions">可长按画面或空格键。连续跳上荷叶，刷新最高分。</span>
+            <span class="endless-instructions" id="endless-hint">前三跳有引导，连击每跳最多得 5 分。</span>
           </div>
           <div class="charge" aria-hidden="true">
             <span>蓄力<b id="charge-value">0%</b></span>
@@ -344,6 +344,7 @@
       <div class="rank-lily" aria-hidden="true"><img src="assets/frog.webp" alt=""></div>
       <p class="scene-kicker">无尽模式</p>
       <h2 id="name-title" class="scene-title">你叫什么名字？</h2>
+      <p class="rank-note">跳向金色荷叶，前三跳有引导。连击从 1 分起，每跳多得 1 分，最高每跳 5 分。</p>
       <label for="rank-name">上榜昵称</label>
       <input id="rank-name" maxlength="12" placeholder="输入你的昵称" required autocomplete="off" aria-describedby="name-hint name-feedback">
       <p id="name-hint">1 至 12 个字，昵称和最高分会公开显示。请勿填写真实姓名。</p>
@@ -375,13 +376,14 @@
         <p id="rank-summary" role="status"></p>
       </header>
       <div class="rank-stats">
-        <div>本局命中<strong id="endless-score">0</strong></div>
+        <div>本局得分<strong id="endless-score">0</strong></div>
         <div>当前名次<strong id="my-rank">…</strong></div>
         <div><span id="best-label">个人最高</span><strong id="endless-best">…</strong></div>
       </div>
+      <p id="run-breakdown" class="rank-note"></p>
       <button id="rank-resend" class="button button-scene-outline" type="button" hidden>重新提交</button>
       <div class="rank-table">
-        <div class="rank-columns"><span>名次</span><span>玩家</span><span>命中</span></div>
+        <div class="rank-columns"><span>名次</span><span>玩家</span><span>得分</span></div>
         <ol class="rank-list" id="rank-rows" aria-label="全站前十名" tabindex="0"></ol>
       </div>
       <p class="rank-note" id="rank-note"></p>

@@ -561,7 +561,12 @@
       saveProgress();
     }
     const counter = byId('score');
-    counter.textContent = score;
+    const endless = mode === 'endless';
+    counter.textContent = endless ? window.FrogJump.endlessPoints(score) : score;
+    if (endless) {
+      const guide = score < 3 ? '引导 ' + (score + 1) + '/3' : '自由跳跃';
+      byId('endless-hint').textContent = guide + ' · ' + score + ' 连击 · 下跳 +' + Math.min(5, score + 1) + ' 分';
+    }
     if (score > 0 && !reducedMotion.matches) {
       counter.animate([
         { transform: 'scale(1)' },
@@ -569,7 +574,7 @@
         { transform: 'scale(1)' },
       ], { duration: 330, easing: 'ease-out' });
     }
-    byId('best').textContent = progress[record];
+    byId('best').textContent = endless ? window.FrogJump.endlessPoints(progress[record]) : progress[record];
   }
 
   function modalOpen() {
@@ -796,7 +801,7 @@
   }
 
   function setGoal() {
-    const ready = mode === 'endless' ? selectedChoice !== null : aimAngle !== null && !storyFlight;
+    const ready = mode === 'endless' ? Boolean(game?.selectedBranch) : aimAngle !== null && !storyFlight;
     jump.disabled = !ready || cutTimer !== null || completed || retrying;
     aimThumb.setAttribute('aria-disabled', String(aimLocked()));
     aimLeft.disabled = aimLocked() || aimAngle === -aimLimit;
@@ -880,16 +885,6 @@
     resetAim();
     branchOptionsText.textContent = choices.map(({ direction, label }) => `${directions[direction]}：${label}`).join('。');
     game.setBranches(choices, { clearLandingFeedback: true });
-    setGoal();
-  }
-
-  function nextEndlessPad() {
-    const directions = ['left', 'forward', 'right'];
-    const direction = directions[Math.floor(ranks.random() * directions.length)];
-    const target = { id: 'endless', label: '下一片荷叶', direction, sizeRoll: ranks.random() };
-    game.setBranches([target]);
-    game.selectBranch(target.id);
-    selectedChoice = target;
     setGoal();
   }
 
@@ -1275,7 +1270,7 @@
     if (progress.soundEnabled && !document.hidden) chargeAudio.landing(quality, streak);
     if (!hit) {
       if (mode === 'endless') {
-        announcement.textContent = `落水，本局跳中 ${runScore} 片。`;
+        announcement.textContent = `落水，本局跳中 ${runScore} 片，共 ${window.FrogJump.endlessPoints(runScore)} 分。`;
         completed = true;
         afterLanding(showEndlessResult);
         return;
@@ -1313,8 +1308,8 @@
       saveProgress();
     }
     if (mode === 'endless') {
-      announcement.textContent = `跳中第 ${runScore} 片荷叶，落点 ${precision} 分。`;
-      nextEndlessPad();
+      announcement.textContent = `${runScore} 连击，准度 ${precision}%，本跳加 ${Math.min(5, runScore)} 分。`;
+      setGoal();
       return;
     }
     const choice = choices.find(({ id }) => id === branchId);
@@ -1403,7 +1398,8 @@
     game.reset();
     if (mode === 'endless') {
       gamePage.querySelector('.game-lesson').textContent = ranks.label;
-      nextEndlessPad();
+      game.startTrail(() => ranks.random());
+      setGoal();
       byId('game-title').focus({ preventScroll: true });
       return;
     }
@@ -1478,6 +1474,8 @@
     if (gameOpen) {
       const endless = mode === 'endless';
       gamePage.dataset.mode = mode;
+      byId('score-label').textContent = endless ? '得分' : '本次命中';
+      byId('best-label-game').textContent = endless ? '最高分' : '最高命中';
       gamePage.querySelector('.game-lesson').textContent = endless ? '奶蛙跳一跳' : courseName;
       if (!game) {
         game = new window.FrogJump(canvas, {

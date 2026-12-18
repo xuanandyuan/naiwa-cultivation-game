@@ -39,7 +39,7 @@
   }
 
   function rows(list, players) {
-    list.replaceChildren(...players.map(({ rank, name, best, me }) => {
+    list.replaceChildren(...players.map(({ rank, name, bestPoints, me }) => {
       const row = document.createElement('li');
       row.style.setProperty('--i', rank);
       const number = document.createElement('span');
@@ -51,7 +51,7 @@
         nickname.append(Object.assign(document.createElement('small'), { textContent: '我' }));
       }
       const value = document.createElement('b');
-      value.textContent = best;
+      value.textContent = bestPoints;
       row.append(number, nickname, value);
       return row;
     }));
@@ -154,7 +154,7 @@
       this.wait(true);
       const epoch = ++this.epoch;
       try {
-        const run = practice ? { name } : await request('start', { name, player: playerId() });
+        const run = practice ? { name } : await request('start', { name, player: playerId(), rules: 2 });
         if (epoch !== this.epoch) return;
         this.run = { ...run, powers: [] };
         this.seed = run.seed;
@@ -197,10 +197,12 @@
       return request('finish', { ticket, powers }).catch(error => ({ error }));
     }
 
-    result(score, localBest) {
+    result(hits, localBest) {
       delete this.sheet.dataset.place;
+      const score = window.FrogJump.endlessPoints(hits);
       el('endless-score').textContent = score;
-      el('endless-best').textContent = this.run.ticket ? '…' : localBest;
+      el('endless-best').textContent = this.run.ticket ? '…' : window.FrogJump.endlessPoints(localBest);
+      el('run-breakdown').textContent = '跳中 ' + hits + ' 片 · 基础 ' + hits + ' 分 · 连击加成 +' + (score - hits) + ' 分';
       el('best-label').textContent = this.run.ticket ? '个人最高' : '本机最高';
       el('my-rank').textContent = '—';
       el('rank-resend').hidden = true;
@@ -228,8 +230,9 @@
         el('endless-best').textContent = '—';
         return;
       }
-      const { top, name, best, rank, total, score, improved } = data;
+      const { top, name, bestPoints: best, rank, total, points: score, improved } = data;
       el('my-rank').textContent = '#' + rank;
+      el('endless-score').textContent = score;
       el('endless-best').textContent = best;
       const won = score > 0 && score === best && rank <= 10;
       const title = ['荷塘榜首', '闪耀亚军', '跃上季军'];
