@@ -62,7 +62,7 @@ for (const seed of [1, 0xffffffff, 12345, 7890976, 2849978457]) {
     assert.equal(game.selectedBranch, preview);
   }
   if (game.score !== 150 || powers.length !== 151) throw new Error('unexpected result');
-  runs.push({ seed, score: game.score, points: window.FrogJump.endlessPoints(game.score), powers });
+  runs.push({ seed, score: game.score, points: game.points, powers });
   game.ctx = null;
   game.setEndless(false);
   game.reset();

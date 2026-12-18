@@ -194,7 +194,8 @@
       for (const key of unlockedBranches) seenBranches.add(key);
       return {
         best: Number.isSafeInteger(record?.best) && record.best > 0 ? record.best : 0,
-        endlessBest: Number.isSafeInteger(record?.endlessBest) && record.endlessBest > 0 ? record.endlessBest : 0,
+        endlessBest: Number.isSafeInteger(record?.endlessBest) && record.endlessBest > 0
+          ? record.comboV3 ? record.endlessBest : window.FrogJump.endlessPoints(record.endlessBest) : 0,
         collectionScore: Number.isInteger(record?.collectionScore) && record.collectionScore >= 90 && record.collectionScore <= 100
           ? record.collectionScore : 0,
         endings,
@@ -215,6 +216,7 @@
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         ...progress,
+        comboV3: true,
         endings: [...progress.endings],
         achievements: [...progress.achievements],
         visitedNodes: [...progress.visitedNodes],
@@ -553,8 +555,9 @@
     if (gameOpen && mode === 'story') next?.();
   }
 
-  function updateScore(score) {
-    runScore = score;
+  function updateScore(hits, best, points = 0, streak = 0) {
+    runScore = hits;
+    const score = mode === 'endless' ? points : hits;
     const record = mode === 'endless' ? 'endlessBest' : 'best';
     if (score > progress[record]) {
       progress[record] = score;
@@ -562,10 +565,10 @@
     }
     const counter = byId('score');
     const endless = mode === 'endless';
-    counter.textContent = endless ? window.FrogJump.endlessPoints(score) : score;
+    counter.textContent = score;
     if (endless) {
-      const guide = score < 3 ? '引导 ' + (score + 1) + '/3' : '自由跳跃';
-      byId('endless-hint').textContent = guide + ' · ' + score + ' 连击 · 下跳 +' + Math.min(5, score + 1) + ' 分';
+      const guide = hits < 3 ? '引导 ' + (hits + 1) + '/3' : '自由跳跃';
+      byId('endless-hint').textContent = guide + ' · ' + streak + ' 连击 · 下跳居中 +' + Math.min(5, streak + 1) + ' 分';
     }
     if (score > 0 && !reducedMotion.matches) {
       counter.animate([
@@ -574,7 +577,7 @@
         { transform: 'scale(1)' },
       ], { duration: 330, easing: 'ease-out' });
     }
-    byId('best').textContent = endless ? window.FrogJump.endlessPoints(progress[record]) : progress[record];
+    byId('best').textContent = progress[record];
   }
 
   function modalOpen() {
@@ -1240,7 +1243,7 @@
   }
 
   function showEndlessResult() {
-    ranks.result(runScore, progress.endlessBest);
+    ranks.result(runScore, progress.endlessBest, game.points);
   }
 
   function afterLanding(action, delay = reducedMotion.matches ? 0 : 490) {
@@ -1270,7 +1273,7 @@
     if (progress.soundEnabled && !document.hidden) chargeAudio.landing(quality, streak);
     if (!hit) {
       if (mode === 'endless') {
-        announcement.textContent = `落水，本局跳中 ${runScore} 片，共 ${window.FrogJump.endlessPoints(runScore)} 分。`;
+        announcement.textContent = `落水，本局跳中 ${runScore} 片，共 ${game.points} 分。`;
         completed = true;
         afterLanding(showEndlessResult);
         return;
@@ -1308,7 +1311,7 @@
       saveProgress();
     }
     if (mode === 'endless') {
-      announcement.textContent = `${runScore} 连击，准度 ${precision}%，本跳加 ${Math.min(5, runScore)} 分。`;
+      announcement.textContent = streak ? `${streak} 连击，准度 ${precision}%，本跳加 ${Math.min(5, streak)} 分。` : '擦边落地，连击清零，加 1 分。';
       setGoal();
       return;
     }

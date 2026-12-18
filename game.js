@@ -48,18 +48,18 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (from, to, amount) => from + (to - from) * amount;
   const smooth = t => t * t * (3 - 2 * t);
-  const jumpPoints = hits => Math.min(5, hits);
+  const jumpPoints = streak => Math.max(1, Math.min(5, streak));
+  const ENDLESS_EDGE = 1.08;
 
-  // One miss ends a run. Store the actual number of leaves so older saves
-  // and the original leaderboard can use exactly the same scoring curve.
+  // Only older local saves need the all-hits conversion.
   function endlessPoints(hits) {
-    const n = jumpPoints(hits);
+    const n = Math.min(5, hits);
     return n * (n + 1) / 2 + (hits - n) * n;
   }
 
-  function landingQuality(radius) {
+  function landingQuality(radius, endless) {
     if (radius <= CENTER_RADIUS) return 'center';
-    return radius <= 1 ? 'edge' : 'miss';
+    return radius <= (endless ? ENDLESS_EDGE : 1) ? 'edge' : 'miss';
   }
 
   function wrapOptionText(ctx, value, maxWidth) {
@@ -658,6 +658,7 @@
       this.selectedBranch = null;
       this.aim = null;
       this.score = 0;
+      this.points = 0;
       this.centerRun = 0;
       this.chargeStarted = null;
       this.charge = -1;
@@ -849,7 +850,7 @@
       const power = this.readPower(performance.now());
       const destination = this.predictedLanding(power);
       const { pad, radius } = this.landingAt(destination);
-      const quality = landingQuality(radius);
+      const quality = landingQuality(radius, this.endless);
       const precision = quality === 'miss' ? 0 : Math.round(100 - 35 * radius);
       const { x, y } = this.frog;
       const branch = quality === 'miss'
@@ -1077,6 +1078,7 @@
       };
       if (hit) {
         this.score += 1;
+        if (this.endless) this.points += jumpPoints(this.centerRun);
         this.stats.hits += 1;
         this.stats[quality === 'center' ? 'centerHits' : 'edgeHits'] += 1;
         this.best = Math.max(this.best, this.score);
@@ -1097,7 +1099,7 @@
         }
         this.aim = null;
         this.ripples.push({ x, y, age: 0, duration: 670, size: 1 });
-        this.onScore(this.score, this.best);
+        this.onScore(this.score, this.best, this.points, this.centerRun);
       } else {
         this.stats.misses += 1;
         this.splash = { x, y, start: flight.start, age: 0 };
@@ -1306,7 +1308,8 @@
       if (selected) {
         // Trace the exact hit area even on a lobed leaf or over its notch.
         ctx.globalAlpha *= gold;
-        ellipse(ctx, 0, 0, RADIUS_X, RADIUS_Y, null, '#fffcdcbb', 1.2);
+        const edge = this.endless ? ENDLESS_EDGE : 1;
+        ellipse(ctx, 0, 0, RADIUS_X * edge, RADIUS_Y * edge, null, '#fffcdcbb', 1.2);
         ellipse(ctx, 0, 0, RADIUS_X * CENTER_RADIUS, RADIUS_Y * CENTER_RADIUS,
           '#fff8bf52', '#713c1878', 2.5);
         ellipse(ctx, 0, 0, RADIUS_X * CENTER_RADIUS, RADIUS_Y * CENTER_RADIUS,
@@ -1421,7 +1424,7 @@
         ellipse(ctx, x, y, 1.8 * ui, 1.8 * ui, '#fffbd8eb', '#17344282', .95 * ui);
       }
       const { radius } = this.landingAt(target);
-      const quality = landingQuality(radius);
+      const quality = landingQuality(radius, this.endless);
       const marker = { center: '#63ffe0', edge: '#ffd95a', miss: '#ff947a' }[quality];
       ctx.save();
       ctx.translate(target.x, target.y);
@@ -1569,7 +1572,7 @@
       const center = streak >= 2 ? '连续居中 ×' + streak : '中心命中';
       const label = missed ? correction : quality === 'center' ? center : '擦边落地';
       const points = this.endless && !missed
-        ? this.score + ' 连击  +' + jumpPoints(this.score) + ' 分 · 准度 ' + precision + '%'
+        ? (streak ? streak + ' 连击' : '擦边 · 断连') + '  +' + jumpPoints(streak) + ' 分 · 准度 ' + precision + '%'
         : precision + ' 分 · ' + label;
       const title = this.endless || missed || !name ? '' : name + ' · ';
       ctx.save();

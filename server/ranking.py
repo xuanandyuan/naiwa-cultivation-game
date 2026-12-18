@@ -55,10 +55,10 @@ def points(hits):
 
 def route(seed, rules):
     rng = randoms(seed)
-    axis = (-72 if next(rng) < .5 else 72) if rules == 2 else 0
+    axis = (-72 if next(rng) < .5 else 72) if rules >= 2 else 0
     x = i = 0
     while True:
-        if rules == 2:
+        if rules >= 2:
             local = x - axis
             turn = next(rng)
             if abs(local) <= 8:
@@ -82,6 +82,7 @@ def replay(seed, powers, elapsed, rules=1):
     if not isinstance(powers, list) or not 1 <= len(powers) <= 20000:
         raise Invalid('moves')
     pads = route(seed, rules)
+    streak = total = 0
     x = y = cx = cy = duration = 0
     for i, power in enumerate(powers):
         if type(power) not in (int, float) or not 0 <= power <= 1:
@@ -91,13 +92,17 @@ def replay(seed, powers, elapsed, rules=1):
         ratio = (25 + 237 * power) / math.hypot(cx - x, cy - y)
         x, y = x + (cx - x) * ratio, y + (cy - y) * ratio
         radius = math.hypot((x - cx) / (44 * size), (y - cy) / (22 * size))
-        if (radius <= 1) != (i < len(powers) - 1):
+        hit = radius <= (1.08 if rules >= 3 else 1)
+        if hit != (i < len(powers) - 1):
             raise Invalid('landing')
+        if hit:
+            streak = streak + 1 if radius <= .43 else 0
+            total += max(1, min(5, streak))
         # Power never exceeds the fraction of the 900 ms charge held.
         duration += 380 + 240 * power + 900 * power
     if elapsed * 1000 + 120 < duration * .95:
         raise Invalid('timing')
-    return len(powers) - 1
+    return len(powers) - 1, total
 
 
 def connect(path):
@@ -123,11 +128,21 @@ def initialize(path):
         """)
         if 'rules' not in {r['name'] for r in db.execute('PRAGMA table_info(runs)')}:
             db.execute('ALTER TABLE runs ADD COLUMN rules INTEGER NOT NULL DEFAULT 1')
+        # Preserve published scores. Older rounds did not store individual landings.
+        db.create_function('legacy_points', 1, points)
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            if 'total' not in {r['name'] for r in db.execute('PRAGMA table_info(records)')}:
+                db.execute('ALTER TABLE records ADD COLUMN total INTEGER')
+                db.execute('ALTER TABLE runs ADD COLUMN total INTEGER')
+            db.execute('UPDATE records SET total=legacy_points(best) WHERE total IS NULL')
+            db.execute('UPDATE runs SET total=legacy_points(score) WHERE total IS NULL AND score IS NOT NULL')
+            db.execute('CREATE INDEX IF NOT EXISTS by_points ON records(total DESC, reached, id)')
 
 
 def start(db, body, now):
     rules = body.get('rules', 1)
-    if type(rules) is not int or rules not in (1, 2):
+    if type(rules) is not int or rules not in (1, 2, 3):
         raise Invalid('rules')
     raw, key = body.get('name'), body.get('player')
     if not isinstance(raw, str) or len(raw) > 64:
@@ -148,10 +163,8 @@ def start(db, body, now):
 
 
 def board(db, player=None):
-    # Points strictly increase with hits. Keep the original indexed record and
-    # use its converted value, preserving all old scores and tie timestamps.
-    rows = db.execute('SELECT * FROM records ORDER BY best DESC, reached, id LIMIT ?', (TOP,))
-    top = [dict(rank=i, name=r['name'], best=r['best'], bestPoints=points(r['best']), me=r['player'] == player)
+    rows = db.execute('SELECT * FROM records ORDER BY total DESC, reached, id LIMIT ?', (TOP,))
+    top = [dict(rank=i, name=r['name'], best=r['best'], bestPoints=r['total'], me=r['player'] == player)
            for i, r in enumerate(rows, 1)]
     return dict(top=top, total=db.execute('SELECT count(*) FROM records').fetchone()[0])
 
@@ -167,21 +180,22 @@ def finish(db, body, now):
         if not run or run['started'] < now - TTL:
             raise Invalid('expired', 410)
         player, score, improved = run['player'], run['score'], run['improved']
+        total = run['total']
         if score is None:
-            score = replay(run['seed'], body.get('powers'), now - run['started'], run['rules'])
+            score, total = replay(run['seed'], body.get('powers'), now - run['started'], run['rules'])
             improved = db.execute("""
-                INSERT INTO records(player,name,best,reached) VALUES (?,?,?,?)
-                ON CONFLICT(player) DO UPDATE SET best=excluded.best, reached=excluded.reached
-                WHERE excluded.best > records.best
-            """, (player, run['name'], score, now)).rowcount
-            db.execute('UPDATE runs SET score=?, improved=? WHERE ticket=?', (score, improved, token))
+                INSERT INTO records(player,name,best,total,reached) VALUES (?,?,?,?,?)
+                ON CONFLICT(player) DO UPDATE SET best=excluded.best, total=excluded.total, reached=excluded.reached
+                WHERE excluded.total > records.total
+            """, (player, run['name'], score, total, now)).rowcount
+            db.execute('UPDATE runs SET score=?, total=?, improved=? WHERE ticket=?', (score, total, improved, token))
         me = db.execute('SELECT * FROM records WHERE player=?', (player,)).fetchone()
         rank = 1 + db.execute("""
-            SELECT count(*) FROM records WHERE best > ?
-            OR (best = ? AND (reached, id) < (?, ?))
-        """, (me['best'], me['best'], me['reached'], me['id'])).fetchone()[0]
+            SELECT count(*) FROM records WHERE total > ?
+            OR (total = ? AND (reached, id) < (?, ?))
+        """, (me['total'], me['total'], me['reached'], me['id'])).fetchone()[0]
         return dict(**board(db, player), rank=rank, score=score, best=me['best'],
-                    points=points(score), bestPoints=points(me['best']),
+                    points=total, bestPoints=me['total'],
                     name=me['name'], improved=bool(improved))
 
 

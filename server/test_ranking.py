@@ -123,9 +123,9 @@ class Scores(unittest.TestCase):
         sample = Path(__file__).with_name('replay-test.js')
         results = json.loads(subprocess.check_output(['node', str(sample)]))
         for run in results:
-            hits = rank.replay(run['seed'], run['powers'], 500, 2)
+            hits, total = rank.replay(run['seed'], run['powers'], 500, 3)
             self.assertEqual(hits, run['score'])
-            self.assertEqual(rank.points(hits), run['points'])
+            self.assertEqual(total, run['points'])
 
 
 if __name__ == '__main__':
